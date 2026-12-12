@@ -6,6 +6,7 @@ analysis: base
 scope: "agent-ix/cli-agent-evals; spec/functional/FR-002-live-agent-runner-cli.md; spec/tests.md"
 review_set: base
 ---
+
 ## Scope
 
 - `FR-002` (context only): The `cli-evals` command SHALL run suite scenarios through configured real agent drivers using `agent-pty`, sentinel detection, and report aggregation.
@@ -22,18 +23,19 @@ review_set: base
 - `TM-001` (examined): Rows map FR-002 AC-1 through AC-9; AC-9 maps to TC-024 and TC-025. No row or case for AC-10 appears before FR-004.
 
 ## Summary
+
 AC-10 precisely defines a successful prescribed final command whose own result contains the marker, and rejects several false-positive sources. The new criterion has no corresponding test case or TM-001 row, leaving its verification untraceable.
 
 ## Findings
 
-| ID | Severity | Summary | Refs | Escape Cause |
-| --- | --- | --- | --- | --- |
-| FND-001 | medium | FR-002-AC-10 has no test case or TM-001 row; add a focused transcript fixture case and map the criterion in the matrix. | spec/functional/FR-002-live-agent-runner-cli.md:35; spec/tests.md:24-25 | correct-requirement-no-evidence |
+| ID      | Severity | Summary                                                                                                                 | Refs                                                                    | Escape Cause                    |
+| ------- | -------- | ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------- |
+| FND-001 | medium   | FR-002-AC-10 has no test case or TM-001 row; add a focused transcript fixture case and map the criterion in the matrix. | spec/functional/FR-002-live-agent-runner-cli.md:35; spec/tests.md:24-25 | correct-requirement-no-evidence |
 
 ## Dispositions
 
-| FND | outcome | reason |
-| --- | --- | --- |
-| FND-001 | fixed | Added TC-026 with five false-positive fixtures and a successful-final-command case, and mapped FR-002-AC-10 to TC-026 in TM-001. The planned status correctly records that implementation has not landed yet. |
+| FND     | outcome | reason                                                                                                                                                                                                        |
+| ------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| FND-001 | fixed   | Added TC-026 with five false-positive fixtures and a successful-final-command case, and mapped FR-002-AC-10 to TC-026 in TM-001. The planned status correctly records that implementation has not landed yet. |
 
 `after_excerpt`: `| FR-002 | FR-002-AC-10 | TC-026 | 🚧 Planned until code lands |`
