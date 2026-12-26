@@ -16,7 +16,6 @@ workspace, prompt, environment, metric, and assertion adapters.
 
 ## Dependencies
 
-- Depends on `@agent-ix/ix-cli-core` for CLI framework integration.
 - No project-specific eval repository depends on this requirement before the
   shared package is built.
 

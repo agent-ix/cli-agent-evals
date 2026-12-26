@@ -52,6 +52,6 @@ requirements define live validation expectations.
 ## References
 
 - `@agent-ix/agent-pty`
-- `@agent-ix/ix-cli-core`
+- `@oclif/core` for the `cli-evals` command entry point
 - `ix-flow/evals`
 - `quoin/evals`
