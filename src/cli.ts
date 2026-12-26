@@ -1,5 +1,4 @@
-import { BaseCommand } from "@agent-ix/ix-cli-core";
-import { Args, Flags } from "@oclif/core";
+import { Args, Command, Flags } from "@oclif/core";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -11,9 +10,24 @@ import { loadSuite } from "./suite.js";
 import { resolveSuitePath } from "./workspace.js";
 import type { EvalRunOptions, EvalSelector } from "./types.js";
 
-abstract class SuiteCommand extends BaseCommand {
+abstract class EvalCommand extends Command {
   static override baseFlags = {
-    ...BaseCommand.baseFlags,
+    "config-root": Flags.string({
+      description: "Override the user-level config root for this invocation.",
+      helpGroup: "GLOBAL",
+      env: "IX_CONFIG_ROOT",
+    }),
+    "no-project-config": Flags.boolean({
+      description: "Disable project-local .ix config layering.",
+      default: false,
+      helpGroup: "GLOBAL",
+    }),
+  };
+}
+
+abstract class SuiteCommand extends EvalCommand {
+  static override baseFlags = {
+    ...EvalCommand.baseFlags,
     suite: Flags.string({
       description: "Path to cli-agent-evals.config.mjs/js.",
       default: "cli-agent-evals.config.mjs",
@@ -109,7 +123,7 @@ class RebuildCommand extends SuiteCommand {
   }
 }
 
-class DoctorCommand extends BaseCommand {
+class DoctorCommand extends EvalCommand {
   static override description = "Check local prerequisites for live evals.";
 
   async run(): Promise<void> {
@@ -122,7 +136,7 @@ class DoctorCommand extends BaseCommand {
   }
 }
 
-class InitCommand extends BaseCommand {
+class InitCommand extends EvalCommand {
   static override description = "Print a minimal suite config template.";
 
   async run(): Promise<void> {
@@ -143,7 +157,7 @@ export default defineSuite({
   }
 }
 
-class HelpCommand extends BaseCommand {
+class HelpCommand extends EvalCommand {
   static override args = {
     command: Args.string({ required: false }),
   };
@@ -171,7 +185,7 @@ function selectorFromFlags(flags: Record<string, unknown>): EvalSelector {
 }
 
 function printSummary(
-  cmd: BaseCommand,
+  cmd: Command,
   report: {
     results: Array<{
       id: string;
