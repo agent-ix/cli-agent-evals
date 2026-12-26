@@ -23,7 +23,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-test("CLI init dispatches through BaseCommand and prints a suite template", async () => {
+test("CLI init prints a suite template", async () => {
   const out = await capture(["init"]);
   expect(out).toContain("defineSuite");
   expect(out).toContain("EV-001");
@@ -41,7 +41,14 @@ test("CLI list parses --suite and lists the suite's scenarios", async () => {
 };
 `,
   );
-  const out = await capture(["list", "--suite", suite]);
+  const out = await capture([
+    "list",
+    "--suite",
+    suite,
+    "--config-root",
+    root,
+    "--no-project-config",
+  ]);
   expect(out).toContain("EV-042");
   expect(out).toContain("Fixture scenario");
 });
