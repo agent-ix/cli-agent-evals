@@ -1,5 +1,11 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -8,6 +14,7 @@ import {
   StartupNotReadyError,
   KICKOFF_SUBMIT_DELAY_MS,
   builtinDrivers,
+  claudeIsReady,
   codexIsReady,
   codexTranscriptPath,
   liveScreen,
@@ -140,6 +147,7 @@ test("findSentinelInTranscript ignores task brief echoes from Read results", () 
 });
 
 test("TC-026: completion requires the successful final Bash marker command", () => {
+  trace("FR-002-AC-10");
   const dir = mkdtempSync(join(tmpdir(), "cli-evals-tc-026-"));
   const transcript = join(dir, "session.jsonl");
   const writeTranscript = (...lines: unknown[]) =>
@@ -193,6 +201,13 @@ test("TC-026: completion requires the successful final Bash marker command", () 
   );
   expect(findSentinelInTranscript(transcript)).toBe("complete");
 
+  // The command's own result must contain the marker.
+  writeTranscript(
+    bashCall("final", "echo '<<<EVAL-COMPLETE>>>'"),
+    bashResult("final", "", false),
+  );
+  expect(findSentinelInTranscript(transcript)).toBeNull();
+
   // A failure marker earlier in the transcript cannot be overwritten by a later completion.
   writeTranscript(
     assistantText("<<<EVAL-FAILED>>>"),
@@ -203,6 +218,72 @@ test("TC-026: completion requires the successful final Bash marker command", () 
 
   writeTranscript(assistantText("<<<EVAL-FAILED>>>"));
   expect(findSentinelInTranscript(transcript)).toBe("failed");
+});
+
+test("TC-026: Codex completion requires the successful prescribed command", () => {
+  trace("FR-002-AC-10");
+  const transcript = join(
+    mkdtempSync(join(tmpdir(), "cli-evals-tc-026-codex-")),
+    "rollout.jsonl",
+  );
+  const event = (item: Record<string, unknown>) => ({
+    type: "event_msg",
+    payload: { type: "item_completed", item },
+  });
+  const command = (script: string, output: string, exit_code = 0) =>
+    event({
+      type: "CommandExecution",
+      command: ["/bin/bash", "-lc", script],
+      status: exit_code === 0 ? "completed" : "failed",
+      exit_code,
+      aggregated_output: output,
+    });
+  const verdict = (...lines: unknown[]) => {
+    writeFileSync(
+      transcript,
+      lines.map((line) => JSON.stringify(line)).join("\n"),
+    );
+    return findSentinelInTranscript(transcript);
+  };
+  const complete = command(
+    "echo '<<<EVAL-COMPLETE>>>'",
+    "<<<EVAL-COMPLETE>>>\n",
+  );
+  const failed = command("echo '<<<EVAL-FAILED>>>'", "<<<EVAL-FAILED>>>\n");
+
+  // The brief names both markers, and reading part of it can show either one.
+  expect(
+    verdict(command("cat EVAL_TASK.md", "echo '<<<EVAL-COMPLETE>>>'")),
+  ).toBeNull();
+  expect(
+    verdict(command("tail -3 EVAL_TASK.md", "echo '<<<EVAL-FAILED>>>'")),
+  ).toBeNull();
+  expect(
+    verdict(event({ type: "AgentMessage", text: "<<<EVAL-COMPLETE>>>" })),
+  ).toBeNull();
+  // The call is recorded before its result.
+  expect(
+    verdict({
+      type: "response_item",
+      payload: {
+        type: "custom_tool_call",
+        input: "tools.exec_command({cmd:\"echo '<<<EVAL-COMPLETE>>>'\"})",
+      },
+    }),
+  ).toBeNull();
+  expect(
+    verdict(command("echo '<<<EVAL-COMPLETE>>>'", "<<<EVAL-COMPLETE>>>\n", 1)),
+  ).toBeNull();
+  expect(
+    verdict({ type: "event_msg", payload: { type: "task_complete" } }),
+  ).toBe(null);
+
+  // The command's own result must contain the marker.
+  expect(verdict(command("echo '<<<EVAL-COMPLETE>>>'", ""))).toBeNull();
+
+  expect(verdict(complete)).toBe("complete");
+  expect(verdict(failed)).toBe("failed");
+  expect(verdict(failed, complete)).toBe("failed");
 });
 
 test("TC-026: runner ignores host-screen completion while the session is pending", () => {
@@ -457,6 +538,39 @@ test("TC-021: a dismissed prompt in scrollback does not block readiness", async 
   expect(enterPresses).toBe(0);
 });
 
+test("TC-028: a trust prompt that preselects No is answered Yes", async () => {
+  trace("FR-002-AC-4");
+  // Claude Code 2.1.358; "without asking" also looks like a ready prompt.
+  const options = ["No, exit", "Yes, I trust this folder"];
+  let selected = 0;
+  let answer: string | undefined;
+  const session = {
+    capture: async () =>
+      answer
+        ? "  ⏵⏵ bypass permissions on (shift+tab to cycle)"
+        : [
+            " Trust this folder?",
+            " /tmp/eval",
+            " Files here can run code without asking. Learn more",
+            ...options.map((o, i) => ` ${i === selected ? "❯" : " "} ${o}`),
+            " enter to confirm · esc to cancel",
+          ].join("\n"),
+    sendKey: async (key: string) => {
+      if (key === "Down") selected = (selected + 1) % options.length;
+    },
+    enter: async () => {
+      answer = options[selected];
+    },
+    type: async () => {},
+    kill: async () => {},
+  };
+  await builtinDrivers.claude!.startup!(session as never, {
+    timeoutMs: 5_000,
+    pollMs: 10,
+  });
+  expect(answer).toBe("Yes, I trust this folder");
+});
+
 test("TC-023: the kickoff line is submitted outside the paste-burst window", () => {
   expect(KICKOFF_SUBMIT_DELAY_MS).toBeGreaterThanOrEqual(500);
   const source = readFileSync(
@@ -486,6 +600,27 @@ test("TC-022: a codex composer drawn while the model loads is not ready", () => 
   expect(codexIsReady(loaded)).toBe(true);
 });
 
+test("TC-022: claude is ready at its composer, not at a startup dialog", () => {
+  trace("FR-002-AC-7");
+  expect(
+    claudeIsReady(
+      [
+        '❯ Try "how does <filepath> work?"',
+        "  ⏵⏵ bypass permissions on (shift+tab to cycle)",
+      ].join("\n"),
+    ),
+  ).toBe(true);
+  expect(
+    claudeIsReady(
+      [
+        " Trust this folder?",
+        " Files here can run code without asking. Learn more",
+        " ❯ No, exit",
+      ].join("\n"),
+    ),
+  ).toBe(false);
+});
+
 test("TC-020: a host that never becomes ready fails startup instead of timing out", async () => {
   const session = {
     capture: async () => "✨ Update available! 0.153.4 -> 0.154.0",
@@ -506,26 +641,56 @@ test("TC-020: a host that never becomes ready fails startup instead of timing ou
   ).rejects.toBeInstanceOf(StartupNotReadyError);
 });
 
-test("TC-024: Codex transcript discovery selects the matching CLI rollout", () => {
+test("TC-024: Codex transcript discovery selects this run's own CLI rollout", () => {
+  trace("FR-002-AC-9");
   const root = mkdtempSync(join(tmpdir(), "cli-evals-codex-sessions-"));
   const day = join(root, "2026", "08", "22");
   mkdirSync(day, { recursive: true });
-  const rollout = join(day, "rollout.jsonl");
-  writeFileSync(
-    rollout,
-    `${JSON.stringify({
-      type: "session_meta",
-      payload: { cwd: "/tmp/eval/repo", source: "cli" },
-    })}\n`,
-  );
+  const cwd = mkdtempSync(join(tmpdir(), "cli-evals-codex-cwd-"));
+  const link = join(root, "cwd-link");
+  symlinkSync(cwd, link);
+  const startedAtMs = Date.now();
+  const at = (offsetMs: number) =>
+    new Date(startedAtMs + offsetMs).toISOString();
+  const writeRollout = (name: string, payload: Record<string, unknown>) => {
+    const path = join(day, name);
+    writeFileSync(
+      path,
+      `${JSON.stringify({ type: "session_meta", payload })}\n`,
+    );
+    return path;
+  };
 
+  writeRollout("earlier-repeat.jsonl", {
+    cwd,
+    source: "cli",
+    timestamp: at(-1000),
+  });
+  writeRollout("other-directory.jsonl", {
+    cwd: "/tmp/other",
+    source: "cli",
+    timestamp: at(10),
+  });
+  writeRollout("subagent.jsonl", {
+    cwd,
+    source: { subagent: {} },
+    timestamp: at(10),
+  });
+  writeFileSync(join(day, "half-written.jsonl"), '{"type":"session_meta","pay');
   expect(
-    codexTranscriptPath(
-      { cwd: "/tmp/eval/repo" } as never,
-      Date.now() - 1000,
-      root,
-    ),
-  ).toBe(rollout);
+    codexTranscriptPath({ cwd } as never, startedAtMs, root),
+  ).toBeUndefined();
+
+  const own = writeRollout("own.jsonl", {
+    cwd,
+    source: "cli",
+    timestamp: at(10),
+    base_instructions: "x".repeat(200 * 1024),
+  });
+  expect(codexTranscriptPath({ cwd } as never, startedAtMs, root)).toBe(own);
+  expect(codexTranscriptPath({ cwd: link } as never, startedAtMs, root)).toBe(
+    own,
+  );
 });
 
 test("TC-025: parseCodexMetrics aggregates rollout usage and operations", () => {

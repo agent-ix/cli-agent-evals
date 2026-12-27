@@ -22,7 +22,8 @@ session result. Cover a marker appearing only in task instructions, assistant
 prose, a tool input, another command's result, and a host/session completion
 status while an agent request remains pending. In a separate fixture, execute
 the prescribed final command `echo '<<<EVAL-COMPLETE>>>'` successfully and
-record that command's result.
+record that command's result. Cover both the Claude Code transcript format and the
+Codex rollout format.
 
 ## Expected Results
 
