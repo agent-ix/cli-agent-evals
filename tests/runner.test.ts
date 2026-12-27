@@ -76,3 +76,55 @@ test("TC-027: a Codex run completes from the rollout written during its session"
   expect(run?.toolCalls).toBe(2);
   expect(killed).toBe(true);
 }, 15_000);
+
+test("TC-027: a rollout that appears only as the session ends is still reported", async () => {
+  trace("FR-002-AC-9");
+  const home = mkdtempSync(join(tmpdir(), "cli-evals-codex-home-"));
+  vi.stubEnv("HOME", home);
+  let submitted = false;
+  startSession.mockImplementation(async ({ cwd }: { cwd: string }) => ({
+    // The host exits after the kickoff, so the first poll is the last one.
+    capture: async () => {
+      if (submitted) throw new Error("session ended");
+      return "› Ask Codex to do anything";
+    },
+    sendKey: async () => {},
+    type: async () => {},
+    enter: async () => {
+      submitted = true;
+    },
+    kill: async () => {
+      const day = join(home, ".codex", "sessions", "2026", "12", "27");
+      mkdirSync(day, { recursive: true });
+      const timestamp = new Date().toISOString();
+      writeFileSync(
+        join(day, "rollout.jsonl"),
+        [
+          {
+            timestamp,
+            type: "session_meta",
+            payload: { cwd, source: "cli", timestamp },
+          },
+          command("cat EVAL_TASK.md", "echo '<<<EVAL-COMPLETE>>>'"),
+        ]
+          .map((line) => `${JSON.stringify(line)}\n`)
+          .join(""),
+      );
+    },
+  }));
+
+  const { report } = await runSuite(
+    defineSuite({
+      name: "codex-exit",
+      rootDir: mkdtempSync(join(tmpdir(), "cli-evals-codex-suite-")),
+      scenarios: [{ id: "EV-001", prompt: "print the marker" }],
+    }),
+    { selector: { all: true }, agent: "codex", repeats: 1, keep: false },
+  );
+
+  const run = report.results[0]?.runs[0];
+  expect(run?.exitReason).toBe("exit");
+  expect(run?.metricStatus).toBe("available");
+  expect(run?.toolCalls).toBe(1);
+  expect(run?.transcriptDigest).not.toBeNull();
+}, 15_000);

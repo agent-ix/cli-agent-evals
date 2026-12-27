@@ -147,6 +147,7 @@ test("findSentinelInTranscript ignores task brief echoes from Read results", () 
 });
 
 test("TC-026: completion requires the successful final Bash marker command", () => {
+  trace("FR-002-AC-10");
   const dir = mkdtempSync(join(tmpdir(), "cli-evals-tc-026-"));
   const transcript = join(dir, "session.jsonl");
   const writeTranscript = (...lines: unknown[]) =>
@@ -199,6 +200,13 @@ test("TC-026: completion requires the successful final Bash marker command", () 
     bashResult("final", "<<<EVAL-COMPLETE>>>", false),
   );
   expect(findSentinelInTranscript(transcript)).toBe("complete");
+
+  // The command's own result must contain the marker.
+  writeTranscript(
+    bashCall("final", "echo '<<<EVAL-COMPLETE>>>'"),
+    bashResult("final", "", false),
+  );
+  expect(findSentinelInTranscript(transcript)).toBeNull();
 
   // A failure marker earlier in the transcript cannot be overwritten by a later completion.
   writeTranscript(
@@ -269,6 +277,9 @@ test("TC-026: Codex completion requires the successful prescribed command", () =
   expect(
     verdict({ type: "event_msg", payload: { type: "task_complete" } }),
   ).toBe(null);
+
+  // The command's own result must contain the marker.
+  expect(verdict(command("echo '<<<EVAL-COMPLETE>>>'", ""))).toBeNull();
 
   expect(verdict(complete)).toBe("complete");
   expect(verdict(failed)).toBe("failed");
