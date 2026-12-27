@@ -46,6 +46,28 @@ export function findSentinelInText(text: string): "complete" | "failed" | null {
   return null;
 }
 
+/**
+ * Classify one Codex rollout record. Only a successful run of a prescribed
+ * marker command counts: other commands print both markers when they read the
+ * task brief.
+ */
+function codexCommandSentinel(
+  line: Record<string, unknown>,
+): "complete" | "failed" | null {
+  const payload = line.payload as Record<string, unknown> | undefined;
+  if (line.type !== "event_msg" || payload?.type !== "item_completed")
+    return null;
+  const item = payload.item as Record<string, unknown> | undefined;
+  if (item?.type !== "CommandExecution" || item.exit_code !== 0) return null;
+  // Codex runs a command as [shell, "-lc", script].
+  const script = Array.isArray(item.command) ? item.command[2] : undefined;
+  if (typeof script !== "string" || typeof item.aggregated_output !== "string")
+    return null;
+  const sentinel = findSentinelInText(item.aggregated_output);
+  const marker = sentinel === "failed" ? SENTINEL_FAILED : SENTINEL_COMPLETE;
+  return script.trim() === `echo '${marker}'` ? sentinel : null;
+}
+
 export function findSentinelInTranscript(
   path: string,
 ): "complete" | "failed" | null {
@@ -56,6 +78,10 @@ export function findSentinelInTranscript(
   let failed = false;
 
   for (const line of lines) {
+    const codexSentinel = codexCommandSentinel(line);
+    if (codexSentinel === "failed") failed = true;
+    if (codexSentinel === "complete") return failed ? "failed" : "complete";
+
     const message = line.message as Record<string, unknown> | undefined;
     const content = message?.content;
 

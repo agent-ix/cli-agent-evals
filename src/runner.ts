@@ -217,6 +217,7 @@ async function runAgentScenario<TContext extends EvalContext>(
     await session.enter();
     const deadline = Date.now() + 8 * 60_000;
     while (Date.now() < deadline) {
+      ctx.transcriptPath ??= driver.finalTranscriptPath?.(ctx, opts, t0);
       const transcriptSentinel = ctx.transcriptPath
         ? findSentinelInTranscript(ctx.transcriptPath)
         : null;
@@ -256,8 +257,7 @@ async function runAgentScenario<TContext extends EvalContext>(
         `${scenario.id}: last screen:\n${screenTail}\n`,
     );
   }
-  // Some hosts only write their transcript during the session, so the path can
-  // be resolved correctly only once the session has ended.
+  // Resolve again: a run can end before its first poll finds the transcript.
   ctx.transcriptPath =
     driver.finalTranscriptPath?.(ctx, opts, t0) ?? ctx.transcriptPath;
   return {

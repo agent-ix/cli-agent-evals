@@ -12,6 +12,7 @@ export {
   SESSION_ROWS,
   StartupNotReadyError,
   builtinDrivers,
+  claudeIsReady,
   codexIsReady,
   codexTranscriptPath,
   liveScreen,

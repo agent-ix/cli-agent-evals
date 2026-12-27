@@ -114,6 +114,10 @@ export interface AgentDriver<TContext extends EvalContext = EvalContext> {
   defaultCommand: string;
   buildArgs: (ctx: TContext, opts: EvalRunOptions) => string[];
   transcriptPath?: (ctx: TContext, opts: EvalRunOptions) => string | undefined;
+  /**
+   * Locate a transcript whose path the host chooses. Called on each poll of a
+   * running session until it returns a path, and once after the session ends.
+   */
   finalTranscriptPath?: (
     ctx: TContext,
     opts: EvalRunOptions,

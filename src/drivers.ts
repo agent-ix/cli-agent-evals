@@ -1,4 +1,12 @@
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  openSync,
+  readSync,
+  readdirSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -37,34 +45,58 @@ function jsonlFiles(root: string): string[] {
   return files;
 }
 
+/** Read only the first line: other live sessions' rollouts can be very large. */
+function readFirstLine(path: string): string {
+  const fd = openSync(path, "r");
+  try {
+    const chunks: Buffer[] = [];
+    for (;;) {
+      const chunk = Buffer.alloc(64 * 1024);
+      const size = readSync(fd, chunk);
+      const read = chunk.subarray(0, size);
+      const end = read.indexOf("\n");
+      chunks.push(end === -1 ? read : read.subarray(0, end));
+      if (end !== -1 || size === 0) break;
+    }
+    return Buffer.concat(chunks).toString("utf8");
+  } finally {
+    closeSync(fd);
+  }
+}
+
 /**
- * Codex writes its rollout during the session, so the transcript can only be
- * located once the session has ended. Select the newest rollout whose own
- * session_meta names this scenario's working directory, never by mtime alone:
- * concurrent evaluations share the sessions root.
+ * Codex chooses its rollout path itself and creates the file during the
+ * session. Select the newest rollout whose own session_meta names this
+ * scenario's working directory and a start within this run. Concurrent
+ * evaluations share the sessions root, and an earlier repeat in the same
+ * directory has a rollout that already holds a completion marker.
  */
 export function codexTranscriptPath(
   ctx: EvalContext,
   startedAtMs: number,
   sessionsRoot = join(homedir(), ".codex", "sessions"),
 ): string | undefined {
+  // Codex records its canonical working directory.
+  const cwds = new Set([ctx.cwd]);
+  if (existsSync(ctx.cwd)) cwds.add(realpathSync(ctx.cwd));
   let best: { path: string; mtimeMs: number } | undefined;
   for (const path of jsonlFiles(sessionsRoot)) {
-    const { mtimeMs } = statSync(path);
-    if (mtimeMs < startedAtMs - 60_000) continue;
+    let mtimeMs: number;
     let firstLine: Record<string, unknown>;
     try {
-      firstLine = JSON.parse(
-        readFileSync(path, "utf8").split("\n", 1)[0] ?? "{}",
-      ) as Record<string, unknown>;
+      mtimeMs = statSync(path).mtimeMs;
+      if (mtimeMs < startedAtMs - 60_000) continue;
+      firstLine = JSON.parse(readFirstLine(path)) as Record<string, unknown>;
     } catch {
       continue;
     }
     const payload = firstLine.payload as Record<string, unknown> | undefined;
     if (
       firstLine.type !== "session_meta" ||
-      payload?.cwd !== ctx.cwd ||
-      payload.source !== "cli"
+      typeof payload?.cwd !== "string" ||
+      !cwds.has(payload.cwd) ||
+      payload.source !== "cli" ||
+      !(Date.parse(String(payload.timestamp)) >= startedAtMs)
     ) {
       continue;
     }
@@ -109,6 +141,14 @@ export function codexIsReady(screen: string): boolean {
   );
 }
 
+/**
+ * The status line under the Claude Code composer names the permission mode the
+ * driver launches with. The composer placeholder changes between sessions.
+ */
+export function claudeIsReady(screen: string): boolean {
+  return /for shortcuts|bypass permissions on/i.test(screen);
+}
+
 function genericIsReady(screen: string): boolean {
   return /for shortcuts|Welcome|How can I help|Ask/i.test(screen);
 }
@@ -131,7 +171,13 @@ async function genericStartup(
       await delay(1500);
       continue;
     }
-    if (/trust the files|Do you trust/i.test(screen)) {
+    if (/trust the files|Do you trust|Trust this folder/i.test(screen)) {
+      // Claude Code preselects "No, exit"; Enter there would end the session.
+      if (/^\W*[❯›]\s*(?:\d+\.\s*)?No\b/m.test(screen)) {
+        await session.sendKey("Down");
+        await delay(300);
+        continue;
+      }
       await session.enter();
       await delay(1500);
       continue;
@@ -172,7 +218,8 @@ export const builtinDrivers: Record<string, AgentDriver> = {
       ];
     },
     transcriptPath: (ctx) => claudeTranscriptPath(ctx),
-    startup: (session, opts) => genericStartup(session, opts.timeoutMs),
+    startup: (session, opts) =>
+      genericStartup(session, opts.timeoutMs, claudeIsReady),
     parseMetrics: parseClaudeMetrics,
     probe: async () => commandProbe("claude"),
   },
