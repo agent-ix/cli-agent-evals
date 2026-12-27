@@ -1,7 +1,7 @@
 {
   "name": "@agent-ix/cli-agent-evals",
   "description": "Unified live eval toolkit for coding-agent CLIs.",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "files": [
